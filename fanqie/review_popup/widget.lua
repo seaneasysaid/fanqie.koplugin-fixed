@@ -328,19 +328,22 @@ end
 --- 「回复里的图一直占位、点了才出来」。
 function ThoughtPopupWidget:_pendingImageUrls()
     if not self.pic_dir or not ok_ReviewPics then return {} end
+    -- 去重键用 **path**（缓存文件名）而不是原始 url：签名剥离后，同一张图的
+    -- 不同签名 URL 会映射到同一个文件。若仍按 url 去重，同一 path 会被排两条
+    -- 任务，两个 Async 子进程同写一个 .tmp，可能留下损坏的半截图。
     local seen, out = {}, {}
     local function take(pics)
         if type(pics) ~= "table" then return end
         for _, p in ipairs(pics) do
             local url = p and p.url
-            if type(url) == "string" and url ~= "" and not seen[url] then
-                seen[url] = true
+            if type(url) == "string" and url ~= "" then
                 local name = ReviewPics.filename(url)
                 -- filename 拿不到（异常 url）就整条跳过：拼出的 path 会退化成
                 -- 目录本身，file_exists(目录) 若为真就永远不进队列，
                 -- 若为假则每次重建都重试一次必然失败的下载
                 local path = name and (self.pic_dir .. "/" .. name)
-                if path then
+                if path and not seen[path] then
+                    seen[path] = true
                     -- 命中判断必须验内容，不能只看文件在不在：错误页/半截图
                     -- 存在且非 0 字节，file_exists 为真就永远不进队列 → 永久灰框。
                     local valid, exists = ReviewPics.valid_image(path)
@@ -353,7 +356,7 @@ function ThoughtPopupWidget:_pendingImageUrls()
                         end
                     end
                     if not valid then
-                        -- url 作去重与缓存名，fetch 才是真正下载地址
+                        -- fetch 才是真正下载地址（可能带签名）；path 是稳定缓存名
                         out[#out + 1] = { url = url, fetch = p.fetch or url, path = path }
                     end
                 end
@@ -391,8 +394,8 @@ function ThoughtPopupWidget:_startImageDownloads()
 
     local added = 0
     for _, job in ipairs(self:_pendingImageUrls()) do
-        if not self._img_inflight[job.url] then
-            self._img_inflight[job.url] = true
+        if not self._img_inflight[job.path] then
+            self._img_inflight[job.path] = true
             self._img_queue[#self._img_queue + 1] = job
             added = added + 1
         end
@@ -426,8 +429,9 @@ function ThoughtPopupWidget:_startImageDownloads()
             if finished then return end
             finished = true
             -- 先清在飞标记：这张（无论成败）已经不再是「下载中」，
-            -- 下一轮重建可以重新排它重试，不会被 inflight 永久挡住
-            widget._img_inflight[job.url] = nil
+            -- 下一轮重建可以重新排它重试，不会被 inflight 永久挡住。
+            -- 键用 path：同一缓存文件的多个签名 URL 视为同一任务。
+            widget._img_inflight[job.path] = nil
             if gen ~= widget._img_gen then return end
             if ok then
                 widget._pages:invalidateImage(job.url)
@@ -642,7 +646,8 @@ function ThoughtPopupWidget:_handleImageAction(piece, content_x, content_y)
     local function refetch()
         if not (path and type(self.fetch_pic) == "function") then return end
         -- 队列已在下载同一张：等它跑完自己会刷新，别再起一份并发写同一文件
-        if self._img_inflight and self._img_inflight[pic.url] then return end
+        -- 键用 path（与 _startImageDownloads 一致），签名不同的同图也能识别
+        if self._img_inflight and self._img_inflight[path] then return end
         -- 下载用 fetch（HEIC 已换成转码后的 WebP 地址），缓存名仍用稳定 url
         pcall(self.fetch_pic, pic.fetch or pic.url, path, function(ok)
             if ok then

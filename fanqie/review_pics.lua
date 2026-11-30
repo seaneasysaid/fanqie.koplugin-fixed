@@ -86,6 +86,59 @@ function M.ensure(settings, book_id)
     return dir
 end
 
+--- 番茄图片 CDN 的时效签名参数。官方源返回的 URL 形如
+---   https://p6-novel-sign.byteimg.com/tos-cn-i-xxx/abc~tplv-resize:225:300.image
+---     ?lk3s=xxx&x-expires=123&x-signature=yyy
+--- 签名每次请求都变，而 path（图 ID + ~tplv 样式段）才是图片身份。
+--- 缓存名若用整条 URL 算 hash，同一张图每次都存成新文件 → 缓存永不命中，
+--- 一屏段评反复全量重下（实测一本书 552 张里有 168 张重复，同一张图最多 36 份），
+--- 串行队列 21 秒/张，表现就是配图长时间停在灰框。
+--- 只对这些参数下手；其余 query（如尺寸参数）保留，避免把不同图合成一个。
+local SIGN_QUERY_KEYS = {
+    ["x-expires"] = true, ["x-signature"] = true, ["lk3s"] = true,
+    ["x-oss-expires"] = true, ["x-oss-signature"] = true,
+    ["x-oss-signature-version"] = true, ["x-oss-access-key-id"] = true,
+    ["x-amz-signature"] = true, ["x-amz-credential"] = true,
+    ["x-amz-date"] = true, ["x-amz-expires"] = true, ["x-amz-algorithm"] = true,
+    ["sign"] = true, ["signature"] = true, ["token"] = true,
+}
+
+--- 番茄自家图片域名才做签名剥离。外部 CDN 一律原样，防止把靠 query 区分
+--- 资源的第三方 URL 错误合并成一个缓存名（串图）。
+--- 用严格后缀匹配而不是子串 find：`notbyteimg.com` 这类不该被当成番茄 CDN。
+local function host_is(host, domain)
+    if #host == #domain then return host == domain end
+    return #host > #domain and host:sub(-(#domain + 1)) == "." .. domain
+end
+
+local function is_fanqie_image_host(host)
+    if type(host) ~= "string" then return false end
+    local h = host:lower()
+    return host_is(h, "byteimg.com") or host_is(h, "fqnovelpic.com")
+end
+
+--- URL -> 稳定缓存键：番茄系 host 去掉时效签名 query，path 整段保留。
+-- 只用于算缓存文件名；真正下载仍走 from_comment 里的 fetch（原始带签名 URL），
+-- 所以剥离签名不会让下载 403。
+function M.stable_key_url(url)
+    if type(url) ~= "string" or url == "" then return url end
+    local scheme, host, path, tail = url:match("^(https?://)([^/?]+)([^?]*)(.*)$")
+    if not scheme or not is_fanqie_image_host(host) then return url end
+    if not tail or (tail ~= "" and tail:sub(1, 1) ~= "?") then return url end
+    if tail == "" then return url end
+    -- tail == "?"（空 query）也收敛到无 query 形式：同一张图
+    local kept = {}
+    for pair in tail:sub(2):gmatch("[^&]+") do
+        local k, v = pair:match("^([^=]+)=(.*)$")
+        if not k then k, v = pair, "" end
+        if not SIGN_QUERY_KEYS[k:lower()] then
+            kept[#kept + 1] = k .. "=" .. v
+        end
+    end
+    local q = table.concat(kept, "&")
+    return scheme .. host .. path .. (q ~= "" and ("?" .. q) or "")
+end
+
 --- URL -> 文件名。md5 不可用时退回一个稳定的 32 位混合哈希，
 --- 只要同一 URL 每次得到同一个名字即可（碰撞概率远低于实际图片量）。
 local function url_key(url)
@@ -117,9 +170,12 @@ local function url_ext(url)
 end
 
 --- URL -> 缓存文件名
+-- 缓存名只用稳定键：签名剥离后，同一张图的不同签名 URL 落到同一个文件，
+-- 缓存命中后不再重复下载。下载本身仍用原始 fetch URL，见 from_comment/fetch_pic。
 function M.filename(url)
     if type(url) ~= "string" or url == "" then return nil end
-    return url_key(url) .. "." .. url_ext(url)
+    local key = M.stable_key_url(url)
+    return url_key(key) .. "." .. url_ext(key)
 end
 
 function M.file_exists(path)

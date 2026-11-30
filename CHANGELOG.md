@@ -1,5 +1,16 @@
 # 项目更新日记
 
+## [2.2.1-fixed.6.5] - 2026-11-28（本地小迭代）
+
+> **本次2项：修复段评配图缓存永不命中和下载队列并发写同一文件，不升版本号、不新增功能。**&#8203; 书源、书架、阅读进度和已下载章节不受影响。
+
+### 🐛 修复
+- **段评配图缓存文件名稳定化**（`fanqie/review_pics.lua`）：新增时效签名键表 `SIGN_QUERY_KEYS`（`x-expires` / `x-signature` / `lk3s` 以及 `x-oss-*` / `x-amz-*` / `sign` / `signature` / `token`）与 `stable_key_url()`：`host_is()` + `is_fanqie_image_host()` 做严格域名后缀匹配（仅 `.byteimg.com` / `.fqnovelpic.com`，`notbyteimg.com` 不误判），再以 `^(https?://)([^/?]+)([^?]*)(.*)$` 拆 URL，只对番茄自家 CDN 的 query 剥离签名字段、保留 path（图 ID + `~tplv` 样式段）与非签名参数；`filename()` 把稳定 URL 交给 `url_key()` / `url_ext()` 计算缓存名，同一张图的不同签名 URL 收敛到同一文件。下载仍走 `from_comment()` 的原始带签名 `fetch`，剥签名只作用于缓存键、不会 403。历史缓存实测 552 张里 168 张是同图重复（最多 36 份），改后 36 种签名收敛为 1 个文件名；外部 CDN 与无 query URL 原样返回，防止串图。
+- **配图下载去重键改为缓存路径**（`fanqie/review_popup/widget.lua`）：签名收敛后多个 URL 指向同一 path，若仍按 URL 去重，同图会被排成多条任务、由两个 Async 子进程同写一个 `.tmp`，可能留下损坏半截图。现将 `_pendingImageUrls()` 的 `seen`、`_startImageDownloads()` 的 `_img_inflight` 置位与清除、`_handleImageAction()` 的 refetch 并发检查共 4 处键由 `pic.url` 改为 `path`（`pic_dir .. "/" .. ReviewPics.filename(url)`），排队／在飞／点击补下三条路径统一认同一个缓存文件。`valid_image()` 坏缓存自愈不受影响；`invalidateImage(job.url)` 仍传 URL，由 `pages.lua` 内部经 `ReviewPics.filename()` 映射回同一 path，连带清掉 `_img_missing` 与 `_pic_sizes`。
+
+### 🧪 离线验证
+- 新增 `_smoke_review_url_norm.js`（25 断言：签名收敛、严格域名后缀、外部 CDN 原样、不同图不误合、扩展名保留）与 `_smoke_widget_dedup_path.js`（真实 `review_pics` + widget 端到端：两个签名同图只排 1 条、缓存命中零排队）；Kobo 真机 LuaJIT 5.1 跑 `_tmp_render_probe/device_urlnorm_test.lua` 14 断言全过。review 相关 13 个 smoke 与书架／节点／表情等不相关模块回归全绿。
+
 ## [2.2.1-fixed.6.5] - 2026-11-27（小迭代）
 
 ### 🐛 修复
