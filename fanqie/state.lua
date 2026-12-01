@@ -43,6 +43,22 @@ local M = {
     download_history = {}, -- 最近完成的下载任务
 }
 
+-- 启动时加载持久化状态。⚠️ 不是死代码：_settings_ref 是整个 state 模块
+-- 持久化链路的唯一入口，下面 persist_review_state / persist_download_history /
+-- persist_download_task / loadDownloadState 全都依赖它；删掉本函数会让段评开关
+-- 重启后不恢复、下载历史与中断任务既不加载也不保存（且全部静默、不报错）。
+function M.loadReviewState(settings)
+    if not settings then return end
+    M._settings_ref = settings
+    local ok, val = pcall(function() return settings:getParaReviewEnabled() end)
+    if ok and val == true then
+        M.enable_review = true
+    else
+        M.enable_review = false
+    end
+    M.loadDownloadState()
+end
+
 -- 把 enable_review 持久化到 Settings（若 settings 可用）
 local function persist_review_state(enabled)
     if not M._settings_ref then return end
