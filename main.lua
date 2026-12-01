@@ -229,30 +229,40 @@ function FanQiePlugin:isCurrentDocFanqie()
 end
 
 function FanQiePlugin:init()
-    self.settings = Settings:new()
-    Log.init(self.settings)
-    self.client = Client:new(self.settings)
-    self.patches_ok = Patches.verifyPatched()
+    -- 任何一步抛错都不能让整个插件加载失败（KOReader 会判定插件损坏并整体禁用），
+    -- 出错时落 fanqie_init_error.log 留现场；能继续的步骤继续，收尾日志照常打。
+    local function step(what, fn)
+        local ok, err = pcall(fn)
+        if not ok then self:logInitError(what, err) end
+        return ok
+    end
+
+    if not step("Settings:new", function() self.settings = Settings:new() end) then
+        return -- 没有 settings，后面每一步都无意义
+    end
+    step("Log.init", function() Log.init(self.settings) end)
+    step("Client:new", function() self.client = Client:new(self.settings) end)
     -- 尽早安装补丁（含 ReaderLink 段评链接拦截），确保已打开的书也能立即生效
-    if not self.patches_ok then
-        Patches.install()
-        self.patches_ok = Patches.verifyPatched()
-    end
+    step("ensurePatchesInstalled", function() self:ensurePatchesInstalled() end)
     -- 加载持久化的段评开关（必须在加载 config 之前，让 config 不覆盖用户选择）
-    if _state.loadReviewState then
-        _state.loadReviewState(self.settings)
-    end
-    self:onDispatcherRegisterActions()
-    self:loadConfigFile(true)
+    step("loadReviewState", function()
+        if _state.loadReviewState then
+            _state.loadReviewState(self.settings)
+        end
+    end)
+    step("onDispatcherRegisterActions", function() self:onDispatcherRegisterActions() end)
+    step("loadConfigFile", function() self:loadConfigFile(true) end)
     -- 插件按字母序加载，本插件早于 weread；此刻 weread 已就位，
     -- 重新校正一次菜单顺序，保证番茄入口紧跟微信读书（工具菜单第二位）。
-    ensure_menu_position()
-    if self.ui and self.ui.menu then
-        self.ui.menu:registerToMainMenu(self)
-    end
+    step("ensure_menu_position", ensure_menu_position)
+    step("registerToMainMenu", function()
+        if self.ui and self.ui.menu then
+            self.ui.menu:registerToMainMenu(self)
+        end
+    end)
     -- 统计库静默收敛（合并历史重复行 / 清孤儿），每天最多一次
-    pcall(self.scheduleStatsSweep, self)
-    Log.info("plugin initialized:", "version=", self.version)
+    step("scheduleStatsSweep", function() self:scheduleStatsSweep() end)
+    step("init.log", function() Log.info("plugin initialized:", "version=", self.version) end)
 end
 
 -- 统计库自愈：历史版本留下的「同书多行」「孤儿 psd 行」不会因为用户不打开那本书
@@ -324,11 +334,20 @@ function FanQiePlugin:logInitError(step, err)
     end
 end
 
+-- 幂等安装补丁：装过就直接返回。
+-- verifyPatched() 无参时校验全部补丁点；旧写法 verifyPatched("ReaderToc") 只抽查一处，
+-- 别处漏装也会返回"已装"，属漏判。
 function FanQiePlugin:ensurePatchesInstalled()
+    if self.patches_ok then return true end
     local Patches = require("patches.core")
-    if not Patches.verifyPatched("ReaderToc") then
-        Patches.install()
+    local ok, err = pcall(Patches.install)
+    if not ok then
+        self:logInitError("Patches.install", err)
+        return false
     end
+    local ok_v, res = pcall(Patches.verifyPatched)
+    self.patches_ok = (ok_v and res) and true or false
+    return self.patches_ok
 end
 
 -- 文档就绪：把本章的阅读统计并入"整本书"那一条记录。
@@ -473,41 +492,6 @@ function FanQiePlugin:addToMainMenu(menu_items)
             end,
         }
     end
-end
-
--- 段评
--- 段评开关已移至「设置」页面（getSettingsMenuItems 中的"段评显示"），
--- 阅读时点击「重新获取本章节」会根据开关状态决定是否带段评获取正文。
-
-function FanQiePlugin:showParaReviewList()
-    local reviews = _state.getCurrentParaReviews()
-    if #reviews == 0 then
-        self:showInfo(_("当前章节暂无段评数据"))
-        return
-    end
-
-    local items = {}
-    for i, pr in ipairs(reviews) do
-        table.insert(items, {
-            text = string.format("%d. %d条评论", i, pr.count or 0),
-            callback = function()
-                self:showParaReviewDetail(i)
-            end,
-        })
-    end
-
-    local menu = Menu:new{
-        title = _("段评列表"),
-        item_table = items,
-        items_per_page = 20,
-        is_borderless = true,
-        is_popout = false,
-        close_callback = function()
-            _state.active_menu = nil
-        end,
-    }
-    _state.active_menu = menu
-    UIManager:show(menu)
 end
 
 function FanQiePlugin:showParaReviewDetail(index)
@@ -3649,10 +3633,7 @@ function FanQiePlugin:onShowFanQieToc()
     if not self:isCurrentDocFanqie() then
         return false
     end
-    if not self.patches_ok then
-        Patches.install()
-        self.patches_ok = true
-    end
+    self:ensurePatchesInstalled()
 
     self:syncCurrentProgress()
     -- Reuse showChapterListing so the reader-side TOC also gets the
@@ -3895,96 +3876,6 @@ function FanQiePlugin:showDownloadManager()
     end
 end
 
-function FanQiePlugin:getCacheSizeMB()
-    local total = 0
-    local dir = self.settings:get_download_dir()
-    local ok = pcall(function()
-        local function walk(path)
-            for entry in lfs.dir(path) do
-                if entry ~= "." and entry ~= ".." then
-                    local full = path .. "/" .. entry
-                    local attr = lfs.attributes(full)
-                    if attr then
-                        if attr.mode == "directory" then
-                            walk(full)
-                        else
-                            total = total + attr.size
-                        end
-                    end
-                end
-            end
-        end
-        walk(dir)
-    end)
-    return total / (1024 * 1024)
-end
-
-function FanQiePlugin:clearAllCache()
-    local dir = self.settings:get_download_dir()
-    if not dir then
-        self:showInfo(_("下载目录未设置"))
-        return
-    end
-
-    local ProgressWidget = require("ui/widget/progresswidget")
-    local progress = ProgressWidget:new{
-        width = Screen:getWidth() - 100,
-        height = 8,
-    }
-    local progress_dialog = InfoMessage:new{
-        text = _("正在清除缓存..."),
-        timeout = 0,
-        dismissable = false,
-        icon = "info",
-        additional_widgets = { progress },
-    }
-    UIManager:show(progress_dialog)
-
-    local total_files = 0
-    local function count_files(path)
-        for entry in lfs.dir(path) do
-            if entry ~= "." and entry ~= ".." then
-                local full = path .. "/" .. entry
-                local attr = lfs.attributes(full)
-                if attr then
-                    if attr.mode == "directory" then
-                        count_files(full)
-                    end
-                    total_files = total_files + 1
-                end
-            end
-        end
-    end
-    count_files(dir)
-
-    local removed_count = 0
-    local function remove_tree(path)
-        for entry in lfs.dir(path) do
-            if entry ~= "." and entry ~= ".." then
-                local full = path .. "/" .. entry
-                local attr = lfs.attributes(full)
-                if attr then
-                    if attr.mode == "directory" then
-                        remove_tree(full)
-                        lfs.rmdir(full)
-                    else
-                        os.remove(full)
-                    end
-                    removed_count = removed_count + 1
-                    if total_files > 0 then
-                        progress:setProgress(removed_count / total_files)
-                    end
-                    UIManager:forceRePaint()
-                end
-            end
-        end
-    end
-
-    pcall(remove_tree, dir)
-    UIManager:close(progress_dialog)
-    self:showInfo(string.format(_("缓存已清除\n共删除 %d 个文件"), removed_count))
-end
-
 -- Book opening (from bookshelf or direct)
 
 -- 用缓存目录进入阅读（离线模式或网络获取失败时的回退路径）
@@ -4033,10 +3924,7 @@ function FanQiePlugin:_openBookWithCache(book, cached_chapters)
 end
 
 function FanQiePlugin:openBook(book)
-    if not self.patches_ok then
-        Patches.install()
-        self.patches_ok = true
-    end
+    self:ensurePatchesInstalled()
     _state.current_book = book
 
     -- 先尝试目录缓存（本地 IO，不阻塞）
@@ -4184,3 +4072,4 @@ function FanQiePlugin:showError(text)
 end
 
 return FanQiePlugin
+

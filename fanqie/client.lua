@@ -259,25 +259,6 @@ function Client:request_follow(opts, max_redirects)
     error("Too many redirects")
 end
 
--- Binary-safe download with redirect following (for images, etc.)
-function Client:download_binary(url)
-    local headers = {
-        ["User-Agent"] = FanQie.USER_AGENT,
-        ["Accept"] = "*/*",
-        ["Accept-Encoding"] = "identity",
-        ["Connection"] = "keep-alive",
-    }
-    local text, code = self:request_follow({
-        url = url,
-        method = "GET",
-        headers = headers,
-    })
-    if code and code >= 200 and code < 300 then
-        return text, code
-    end
-    return nil, code
-end
-
 -- 统一报错：鉴权失效走带标记的错误表，其余直接抛消息
 local function raise_http_error(client, code, text, resp_headers, err_msg)
     if is_auth_error(client, code, text, resp_headers) then
@@ -740,12 +721,6 @@ function Client:zhiqiu_get_content(book_id, item_id, opts)
     return ZhiQiu.get_content(self, self.settings, book_id, item_id, opts)
 end
 
-function Client:zhiqiu_get_catalog(book_id, opts)
-    opts = opts or {}
-    local ZhiQiu = require("fanqie.zhiqiu")
-    return ZhiQiu.get_catalog(self, self.settings, book_id, opts)
-end
-
 -- 书籍详情（App 端书名/封面）：按 book_id 精确取，不走搜索。
 -- Web 端的书名与封面都停在「改名之前」，这是唯一能拿到 App 当前值的通道。
 function Client:zhiqiu_book_info(book_id, opts)
@@ -765,34 +740,15 @@ function Client:shushan_get_content(book_id, item_id, opts)
     return ShuShan.get_content(self, self.settings, book_id, item_id, opts)
 end
 
-function Client:shushan_get_catalog(book_url, opts)
-    opts = opts or {}
-    local ShuShan = require("fanqie.shushan")
-    return ShuShan.get_catalog(self, self.settings, book_url, opts)
-end
-
 -- 书山按 book_id 认领（解码 book_url 精确匹配）。知秋不可用时的封面兜底。
 function Client:shushan_find_book(book_id, keyword, opts)
     local ShuShan = require("fanqie.shushan")
     return ShuShan.find_book(self, self.settings, book_id, keyword, opts)
 end
 
-function Client:shushan_search(keyword, opts)
-    opts = opts or {}
-    local ShuShan = require("fanqie.shushan")
-    return ShuShan.search(self, self.settings, keyword, opts)
-end
-
 function Client:shushan_login()
     local ShuShan = require("fanqie.shushan")
     return ShuShan.login(self, self.settings)
-end
-
--- 书山服务器连通性检测（多节点，任一可达即通过）。
--- /detection 返回纯文本而非 JSON，探针按 2xx 判定；不带 api_key。
-function Client:shushan_query_status()
-    local ShuShan = require("fanqie.shushan")
-    return ShuShan.query_status(self, self.settings)
 end
 
 -- 书山全节点测速 + 自动切换到延迟最低的节点。

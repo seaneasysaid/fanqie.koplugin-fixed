@@ -55,6 +55,15 @@ FaceFactory.VARIANTS = {
 -- 档 1 对应 cre 的 450，视觉上只是一点点压深，不能给 3/8。
 local SYNTH_BOLD_FACTORS = { [1] = 0.10, [2] = 0.18 }
 
+-- 面对象缓存上限。FaceFactory 是模块级（进程内唯一），face_cache 里的 FT_Face
+-- 是 C 对象，被这张表持有时 Lua GC 收不到；key 里带字体名和字号，所以反复调
+-- 字号、或翻字体各不相同的书，老 key 会一直留着。
+--
+-- 正常情况只占 6 个（6 个 variant × 当前那一档字重），碰不到上限；只有"试过
+-- 很多档字号 × 很多本书"才会涨。超限就整表重建 —— Lua hash 表没有顺序，挑
+-- 「最旧的一个」去淘汰反而更费事，而当前这一屏用到的组合下一次弹窗就会填回来。
+local FACE_CACHE_MAX = 48
+
 --- 把阅读器的「字重」映射成弹框的仿粗档位：
 ---   0 常规 / 1 轻仿粗 / 2 中仿粗 / 3 真粗体文件
 ---
@@ -398,6 +407,13 @@ function FaceFactory:getFace(doc_font_name, size, variant, bold_level)
     end
 
     if face then
+        -- 写入前封顶：数一遍没几个 key，成本可忽略，且比维护计数器更不容易出错
+        -- （计数器一旦和实际表内容不同步，就会永远不触发淘汰）。
+        local n = 0
+        for _ in pairs(self.face_cache) do n = n + 1 end
+        if n >= FACE_CACHE_MAX then
+            self:clearCache()
+        end
         self.face_cache[key] = face
     end
     return face

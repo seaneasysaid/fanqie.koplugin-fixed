@@ -350,8 +350,8 @@ function ThoughtPopupWidget:_pendingImageUrls()
                     if exists and not valid then
                         -- 历史坏缓存：删掉，让本次重建重新排队下载
                         pcall(os.remove, path)
-                        if Log and Log.info then
-                            Log.info("[段评] 配图缓存内容无效，已删除重下: %s",
+                        if Log and Log.fmt then
+                            Log.fmt("[段评] 配图缓存内容无效，已删除重下: %s",
                                 tostring(path))
                         end
                     end
@@ -401,8 +401,8 @@ function ThoughtPopupWidget:_startImageDownloads()
         end
     end
     -- 只有真加了任务才出声：用来在设备日志里区分「增量补队」和「重复重下」
-    if added > 0 and Log and Log.info then
-        Log.info("[段评] 配图排队 +%d，待下 %d", added, #self._img_queue)
+    if added > 0 and Log and Log.fmt then
+        Log.fmt("[段评] 配图排队 +%d，待下 %d", added, #self._img_queue)
     end
     if self._img_running or #self._img_queue == 0 then return end
 

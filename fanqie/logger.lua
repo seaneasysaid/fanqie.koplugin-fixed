@@ -1,5 +1,6 @@
 -- fanqie/logger.lua — 只写 fanqie.log 文件。
 -- 用法：local Log = require("fanqie.logger")，Log.info/warn/error/debug(...)
+-- 带 %d/%s 占位符的用 Log.fmt(fmt, ...)，其余用 Log.info(...)（空格拼接）。
 -- debug 仅在 developer_logs=true 时落盘。
 
 local Log = {}
@@ -87,6 +88,20 @@ function Log.info(...)
     if not should_log("INFO") then return end
     local message = format_args(...)
     write_to_file("INFO", message)
+end
+
+-- printf 风格入口：显式带 %d/%s 占位符的日志走这里。
+-- format_args 只做空格拼接（Log.info 的语义），带占位符的串会被原样印出来，
+-- 所以带占位符一律用 Log.fmt，不要用 Log.info。
+-- 格式串与参数不匹配时退化为拼接，绝不让日志本身抛错。
+function Log.fmt(fmt, ...)
+    if not should_log("INFO") then return end
+    if select("#", ...) == 0 then
+        write_to_file("INFO", tostring(fmt))
+        return
+    end
+    local ok, message = pcall(string.format, fmt, ...)
+    write_to_file("INFO", ok and message or format_args(fmt, ...))
 end
 
 function Log.warn(...)

@@ -180,8 +180,8 @@ function M.prune(dir, days)
             end
         end
     end
-    if deleted > 0 and ok_Log and Log then
-        Log.info("[cover_cache] 清理 %d 张过期封面，释放 %d 字节", deleted, freed)
+    if deleted > 0 and ok_Log and Log and Log.fmt then
+        Log.fmt("[cover_cache] 清理 %d 张过期封面，释放 %d 字节", deleted, freed)
     end
     return deleted, freed
 end
@@ -261,8 +261,8 @@ function M.prune_orphans(dir, books)
             freed = freed + item.bytes
         end
     end
-    if deleted > 0 and ok_Log and Log then
-        Log.info("[cover_cache] 清理 %d 张孤儿封面，释放 %d 字节（保留 %d 张）",
+    if deleted > 0 and ok_Log and Log and Log.fmt then
+        Log.fmt("[cover_cache] 清理 %d 张孤儿封面，释放 %d 字节（保留 %d 张）",
             deleted, freed, kept)
     end
     return deleted, freed
@@ -281,8 +281,8 @@ function M.maybe_auto_prune(settings, books)
     if type(books) ~= "table" or #books == 0 then
         return 0, 0
     end
-    if ok_Log and Log then
-        Log.info("[cover_cache] 目录 %d 字节 / %d 张，开始清理孤儿", st.bytes, st.count)
+    if ok_Log and Log and Log.fmt then
+        Log.fmt("[cover_cache] 目录 %d 字节 / %d 张，开始清理孤儿", st.bytes, st.count)
     end
     return M.prune_orphans(dir, books)
 end

@@ -43,20 +43,6 @@ local M = {
     download_history = {}, -- 最近完成的下载任务
 }
 
--- 将段评开关从 Settings 加载到全局内存状态（启动时调用一次）
--- settings: Settings 实例（fanqie.settings:new() 返回值）
-function M.loadReviewState(settings)
-    if not settings then return end
-    M._settings_ref = settings
-    local ok, val = pcall(function() return settings:getParaReviewEnabled() end)
-    if ok and val == true then
-        M.enable_review = true
-    else
-        M.enable_review = false
-    end
-    M.loadDownloadState()
-end
-
 -- 把 enable_review 持久化到 Settings（若 settings 可用）
 local function persist_review_state(enabled)
     if not M._settings_ref then return end
@@ -204,12 +190,6 @@ end
 
 M.invalidateChapterIndexCache = function(book_id)
     M.cached_chapter_index[book_id] = nil
-end
-
-M.invalidateDirectoryCache = function(book_id)
-    if M.cached_directory then
-        M.cached_directory[book_id] = nil
-    end
 end
 
 -- 目录内存缓存：cached_directory[book_id] = { chapters, timestamp }，TTL 24h。

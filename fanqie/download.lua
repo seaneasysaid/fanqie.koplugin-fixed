@@ -1,15 +1,11 @@
 -- 公共下载模块：书架与阅读界面共用同一套选项与执行逻辑。
 -- 支持范围选择、按书源 rate_limit 主动等待、剩余时间预估、跳过已缓存、取消与失败统计。
 
-local ok_UIManager, UIManager = pcall(require, "ui/uimanager")
-local ok_ButtonDialog, ButtonDialog = pcall(require, "ui/widget/buttondialog")
-local ok_InputDialog, InputDialog = pcall(require, "ui/widget/inputdialog")
 local ok_ffiutil, ffiutil = pcall(require, "ffi/util")
 local ok_H, H = pcall(require, "fanqie.helper")
 local ok_Content, Content = pcall(require, "fanqie.content")
 local ok_SM, SM = pcall(require, "fanqie.sources")
 local ok_state, _state = pcall(require, "fanqie.state")
-local ok_DLProgress, DownloadProgress = pcall(require, "fanqie.download_progress")
 local ok_Log, Log = pcall(require, "fanqie.logger")
 local ok_Async, Async = pcall(require, "fanqie.async")
 

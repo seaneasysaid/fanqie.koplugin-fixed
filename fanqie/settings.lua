@@ -189,12 +189,6 @@ function Settings:set_download_dir(path)
     return self.cache_dir
 end
 
-function Settings:reset_account()
-    self:set("cookies", {})
-    self:set("curl_payload", {})
-    self:flush()
-end
-
 function Settings:is_cookie_configured()
     local cookies = self:get("cookies", {})
     for key in pairs(cookies) do
@@ -207,10 +201,6 @@ end
 
 -- Book source management
 -- These accessors read/write `sources.<id>` (the unified config).
-
-function Settings:get_sources()
-    return self:get("sources", {})
-end
 
 function Settings:get_source(source_id)
     local sources = self:get("sources", {})
@@ -454,11 +444,6 @@ function Settings:apply_config(config, options)
     self:set("config_loaded", true)
     self:flush()
     return true
-end
-
-function Settings:reset_config_loaded()
-    self:set("config_loaded", false)
-    self:flush()
 end
 
 function Settings:clear_book_cache(book_id)

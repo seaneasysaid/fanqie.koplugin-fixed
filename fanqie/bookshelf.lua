@@ -2,15 +2,8 @@ local ok_gettext, gettext = pcall(require, "gettext")
 local _ = ok_gettext and gettext or function(text) return text end
 local T = _
 
-local ok_device, device = pcall(require, "device")
-local Screen = ok_device and device.screen or nil
-local ok_UIManager, UIManager = pcall(require, "ui/uimanager")
-local ok_Menu, Menu = pcall(require, "ui/widget/menu")
-local ok_InputDialog, InputDialog = pcall(require, "ui/widget/inputdialog")
-
 local ok_H, H = pcall(require, "fanqie.helper")
 local ok_Log, Log = pcall(require, "fanqie.logger")
-local ok_Content, Content = pcall(require, "fanqie.content")
 local ok_state, _state = pcall(require, "fanqie.state")
 local ok_Async, Async = pcall(require, "fanqie.async")
 local ok_FanQie, FanQie = pcall(require, "fanqie.fanqie")
@@ -207,11 +200,7 @@ function Bookshelf:showBookshelf(opts)
     opts = opts or {}
     local force_refresh = opts.force_refresh == true
 
-    if not self.patches_ok then
-        local Patches = require("patches.core")
-        Patches.install()
-        self.patches_ok = true
-    end
+    self:ensurePatchesInstalled()
 
     -- 回退到文件缓存（force_refresh 获取失败时使用）
     local function fallback_to_cache()
@@ -451,146 +440,13 @@ end
 -- 其中 download_covers 是**同步串行**HTTP 下载版，是个随时会被误启用的地雷；
 -- 真正在跑的是 main.lua 的 _preloadAllCovers / _cacheShelfPageCovers
 -- （子进程 + generation 取消）。删掉可避免「改了半天没生效」和「误启用阻塞版」。
-function Bookshelf:showChapterListing(book)
-    local self_ref = self
-    local book_id = book.book_id
-    local Async_mod = Async
-
-    local function fetch_and_display()
-        self:showBusy(_("正在获取目录..."))
-        if ok_Async and Async_mod then
-            Async_mod.run(function()
-                return self_ref:get_chapters(book_id)
-            end, function(ok, chapters, err)
-                self_ref:closeBusy()
-                if not ok or type(chapters) ~= "table" then
-                    if Log then Log.error("fetch chapters failed:", log_error(err or chapters)) end
-                    self_ref:showError(T(_("获取目录失败:\n%1"), display_error(err or chapters)))
-                    return
-                end
-                self_ref:_displayChapterListing(book, chapters)
-            end, { poll_interval = 0.3, timeout = 60 })
-        else
-            local ok, chapters = pcall(function()
-                return self_ref:get_chapters(book_id)
-            end)
-            self:closeBusy()
-            if not ok or type(chapters) ~= "table" then
-                if Log then Log.error("fetch chapters failed:", log_error(chapters)) end
-                self:showError(T(_("获取目录失败:\n%1"), display_error(chapters)))
-                return
-            end
-            self:_displayChapterListing(book, chapters)
-        end
-    end
-
-    local cached = Content.load_catalog_cache and Content.load_catalog_cache(self.settings, book_id) or nil
-    if cached and #cached > 0 then
-        self:_displayChapterListing(book, cached)
-        fetch_and_display()
-    else
-        fetch_and_display()
-    end
-end
-
-function Bookshelf:_displayChapterListing(book, chapters)
-    -- 缓存索引存储在文件（cache_index.lua），不在 settings 里。
-    -- 之前用 settings:get("cached_chapter_index."..book_id) 读取，永远为空，
-    -- 导致目录里已下载章节不显示 ✓ 对号。
-    -- 刷新内存缓存：从阅读器返回书架后，内存缓存可能因旧 bug 不完整，
-    -- 强制重新从文件加载确保目录对号准确
-    local cached = {}
-    if ok_state and _state and _state.invalidateChapterIndexCache then
-        _state.invalidateChapterIndexCache(book.book_id)
-    end
-    if ok_Content and Content and Content.load_cache_index then
-        cached = Content.load_cache_index(self.settings, book.book_id) or {}
-        -- 同步到 book.cached_chapters，供后续 navigateToChapter 直接使用
-        book.cached_chapters = cached
-    end
-
-    local items = {}
-    for i, chapter in ipairs(chapters) do
-        local is_cached = cached[tostring(chapter.itemId)] and true or false
-        local text = string.format("%d. %s", i, chapter.title or "")
-        table.insert(items, {
-            text = text,
-            mandatory = is_cached and "✓" or "",
-            chapter_index = i,
-            callback = function()
-                UIManager:close(self.chapter_list_menu)
-                self:openChapter(book, chapters, i)
-            end,
-        })
-    end
-
-    self.chapter_list_menu = Menu:new{
-        title = book.title,
-        item_table = items,
-        is_borderless = true,
-        width = Screen:getWidth() - 40,
-        height = Screen:getHeight() - 100,
-        close_callback = function()
-            self.chapter_list_menu = nil
-        end,
-        on_top = function()
-            if self.chapter_list_menu then
-                self.chapter_list_menu.page = 1
-                UIManager:setDirty(self.chapter_list_menu)
-            end
-        end,
-        on_bottom = function()
-            if self.chapter_list_menu then
-                local total_pages = math.ceil(#items / (self.chapter_list_menu.per_page or 10))
-                self.chapter_list_menu.page = total_pages
-                UIManager:setDirty(self.chapter_list_menu)
-            end
-        end,
-    }
-    UIManager:show(self.chapter_list_menu)
-end
-
-function Bookshelf:showJumpToChapter(book, chapters)
-    local dialog = InputDialog:new{
-        title = _("跳转到章节"),
-        input = tostring(_state.current_chapter_index or 1),
-        input_type = "number",
-        buttons = {
-            {
-                text = _("取消"),
-                callback = function()
-                    UIManager:close(dialog)
-                end,
-            },
-            {
-                text = _("确定"),
-                callback = function()
-                    local idx = tonumber(dialog:getInputText())
-                    UIManager:close(dialog)
-                    if idx and idx >= 1 and idx <= #chapters then
-                        self:openChapter(book, chapters, idx)
-                    else
-                        self:showError(_("章节号无效"))
-                    end
-                end,
-            },
-        },
-    }
-    UIManager:show(dialog)
-end
-
-function Bookshelf:downloadBook(book)
-    local ok, chapters = pcall(function()
-        return self:get_chapters(book.book_id)
-    end)
-    if not ok then
-        if Log then Log.error("fetch chapters failed:", log_error(chapters)) end
-        self:showError(T(_("获取目录失败:\n%1"), display_error(chapters)))
-        return
-    end
-    -- 书架下载：不传 current_index（无"当前阅读后N章"/"剩余全部"选项）
-    require("fanqie.download").showOptionsDialog(self, book, chapters)
-end
+-- ⚠️ 2026-12-01 又删掉 3 个同类死方法（共 140 行），理由与上方完全相同：
+--   showChapterListing   (原 454-494) —— main.lua:2618 覆盖
+--   _displayChapterListing(原 496-551) —— 唯一调用者是上面那个已死的 showChapterListing，
+--                                      连带变死；main.lua 的目录菜单自己内联实现
+--   showJumpToChapter    (原 553-580) —— main.lua:2826 覆盖
+--   downloadBook         (原 582-593) —— 从未被调用（下载走 main.lua 的下载菜单）
+-- 删完后本文件不再需要 ui/widget/inputdialog 与 fanqie.content 两个 require，已一并移除。
 
 -- 按 book_id 查一本书的标题/作者（仅供阅读统计合并使用）
 -- 只读：书架内存缓存 → shelf_cache.lua 文件缓存，不触发任何网络请求。
@@ -634,3 +490,6 @@ function Bookshelf.find_book_meta(book_id, settings)
 end
 
 return Bookshelf
+
+
+

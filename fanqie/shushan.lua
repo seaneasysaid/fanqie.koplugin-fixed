@@ -702,8 +702,8 @@ request_json_multi = function(client, settings, cfg, opts)
             local ok_json, obj = pcall(function() return client:json_decode(text) end)
             if not ok_json or type(obj) ~= "table" then
                 if opts.accept_nonjson then
-                    -- 存活探针（/detection）返回的是纯文本 "书山聚合"，不是 JSON。
-                    -- 调用方显式声明"可接受非 JSON"时，2xx 即视为该节点成功。
+                    -- 探针走 /api/site/public，正常返回 JSON；但池里各节点实现不统一，偶有 2xx + 非 JSON。
+                    -- 调用方显式声明 accept_nonjson 时，2xx 即视为该节点成功。
                     ShuShan.mark_node_ok(base, settings, now_ms() - t_req0)
                     if i > 1 then
                         warn("[FanQie] 书山已切换备用节点[" .. label .. "] 节点=" .. short(base)
@@ -823,7 +823,7 @@ function ShuShan.get_content(client, settings, book_id, item_id, opts)
     -- 只为「没登录时自动登录」的副作用；v6 的密钥从 cfg 现取（v6_headers）
     ShuShan.ensure_api_key(client, settings, false)
     local aid = ShuShan.resolve_android_id(cfg)
-    local ok_aid, aid_norm = ShuShan.validate_android_id(aid)
+    local ok_aid = ShuShan.validate_android_id(aid)
     if not ok_aid then
         error("书山正文需要真实的 Android ID（16/32位hex）。请在书山设置中填写你已登录书山的那台安卓设备的 Android ID，插件不会自动生成（防封号）。")
     end
@@ -1441,8 +1441,9 @@ function ShuShan.find_book(client, settings, book_id, keyword, opts)
 end
 
 -- 节点测速（连通性 + 延迟）
--- ⚠️ /detection 返回 200 + 纯文本「书山聚合」，不是 JSON：必须按 HTTP 2xx 判存活，
---    走严格 JSON 判定会把每个节点都判坏，出现「能看书却检测失败」。
+-- ⚠️ 探针走 /api/site/public（2026-11 起；旧 /detection 已 404）：正常返回 200 + JSON。
+--    但节点实现不统一，非 JSON 的 2xx 也必须判存活 —— 严格 JSON 判定会把节点判坏，
+--    出现「能看书却检测失败」。
 -- 探针不带任何凭据（不把 api_key 广播给池里每个节点）。
 -- 返回 { base, ms, ok, code, note, retryable }，retryable 表示属于该换节点类故障。
 function ShuShan.probe_nodes(client, settings, opts)
@@ -1556,3 +1557,4 @@ function ShuShan.is_configured(cfg)
 end
 
 return ShuShan
+

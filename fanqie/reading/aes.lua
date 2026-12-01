@@ -202,35 +202,6 @@ function Aes.pkcs7_unpad(data, block)
     return data:sub(1, #data - n)
 end
 
----@param data string
----@param key string 16 bytes
----@return string
-function Aes.ecb_encrypt(data, key)
-    local rk, rounds = expand_key(key)
-    local padded = Aes.pkcs7_pad(data, 16)
-    local out = {}
-    for i = 1, #padded, 16 do
-        out[#out + 1] = encrypt_block(padded:sub(i, i + 15), rk, rounds)
-    end
-    return table.concat(out)
-end
-
----@param data string
----@param key string 16 bytes
----@param pad boolean|nil default true (strip pkcs7)
----@return string
-function Aes.ecb_decrypt(data, key, pad)
-    assert(#data % 16 == 0)
-    local rk, rounds = expand_key(key)
-    local out = {}
-    for i = 1, #data, 16 do
-        out[#out + 1] = decrypt_block(data:sub(i, i + 15), rk, rounds)
-    end
-    local raw = table.concat(out)
-    if pad == false then return raw end
-    return Aes.pkcs7_unpad(raw, 16)
-end
-
 ---@param data string already multiple of 16, no padding expected if nopad
 ---@param key string
 ---@param iv string 16 bytes
@@ -350,3 +321,4 @@ function Aes.to_hex(bin)
 end
 
 return Aes
+

@@ -139,7 +139,6 @@ local function build_ladon_hash_table(md5hex_ascii)
     local buffer_b8 = temp[2]
     -- drop first two; keep as queue
     local queue = { temp[3], temp[4] }
-    local parts = { table_buf:sub(1, 8) } -- will rebuild
     -- rebuild table as byte array
     local bytes = { table_buf:byte(1, #table_buf) }
     for i = 0, 0x21 do
@@ -205,7 +204,6 @@ local function simon_key_expansion(key4)
         -- Python: bit = 1 if (Z & (1 << ((i-4)%62))) else 0; i starts at 4
         -- our i is 1-based word index; Python i=4 → key[4], ((4-4)%62)=0
         -- Lua i=5 → corresponds to Python i=4
-        local py_i = i - 1 -- 0-based? Python: for i in range(4, 72): key[i]
         -- In Python key[0..3] init, then i=4..71
         -- Our key[1..4] init, i=5..72 where key[i] = Python key[i-1]
         -- Python bit: (i - 4) % 62 for i in 4..71

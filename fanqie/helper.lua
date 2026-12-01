@@ -148,15 +148,6 @@ M.delete_dir = function(path)
     return lfs.rmdir(path)
 end
 
-M.split = function(str, sep)
-    local result = {}
-    local pattern = string.format("([^%s]+)", sep)
-    for part in string.gmatch(str, pattern) do
-        table.insert(result, part)
-    end
-    return result
-end
-
 M.url_encode = function(str)
     if not str then return "" end
     str = tostring(str)

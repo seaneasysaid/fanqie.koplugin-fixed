@@ -72,13 +72,6 @@ function Paginator.paginateText(text, face, width)
     }
 end
 
---- Line-count pagination (compat wrapper; frees temporary XText).
-function Paginator.paginateLines(text, face, width)
-    local result = Paginator.paginateText(text, face, width)
-    freeXText(result.xtext)
-    return result.n_lines
-end
-
 --- Line height, glyph overhang, and first-line baseline (line_height = 0.2).
 function Paginator.textPieceMetrics(face)
     local line_h = math.floor((1 + 0.2) * face.size + 0.5)
@@ -290,3 +283,4 @@ function Paginator.pieceVisibleRange(piece, p0, p1)
 end
 
 return Paginator
+

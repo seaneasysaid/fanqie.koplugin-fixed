@@ -344,12 +344,6 @@ function M.backfill_stats_titles(items)
     return n
 end
 
-function M.backfill_stats_title(book_id, title)
-    if not is_str(book_id) or book_id == "" then return false end
-    if not is_str(title) or title == "" then return false end
-    return M.backfill_stats_titles({ { id = book_id, title = title } }) > 0
-end
-
 -- 子进程内休眠。无 fork（降级同步）时绝不休眠，否则卡 UI。
 local function sleep_seconds(sec)
     if not sec or sec <= 0 then return end
@@ -781,3 +775,4 @@ function M.ensure(settings, books, on_updated)
 end
 
 return M
+

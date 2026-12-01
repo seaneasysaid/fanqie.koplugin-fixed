@@ -436,8 +436,8 @@ function M.prune_orphans(settings, book_ids)
             freed = freed + dead[i].bytes
         end
     end
-    if deleted > 0 and ok_Log and Log then
-        Log.info("[review_pics] 清理 %d 张段评图，释放 %d 字节", deleted, freed)
+    if deleted > 0 and ok_Log and Log and Log.fmt then
+        Log.fmt("[review_pics] 清理 %d 张段评图，释放 %d 字节", deleted, freed)
     end
     return deleted, freed
 end
@@ -448,8 +448,8 @@ function M.maybe_auto_prune(settings, book_ids)
     if type(book_ids) ~= "table" then return 0, 0 end
     local st = M.total_stats(settings)
     if st.bytes < M.AUTO_PRUNE_BYTES then return 0, 0 end
-    if ok_Log and Log then
-        Log.info("[review_pics] 目录 %d 字节 / %d 张，开始清理", st.bytes, st.count)
+    if ok_Log and Log and Log.fmt then
+        Log.fmt("[review_pics] 目录 %d 字节 / %d 张，开始清理", st.bytes, st.count)
     end
     return M.prune_orphans(settings, book_ids)
 end
