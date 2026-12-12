@@ -35,6 +35,16 @@ local function decode(s)
     return (ok and out) or s
 end
 
+-- 作者行徽章字符：取名字的第一个 UTF-8 码点（中文取整个字，英文取首字母并大写）。
+-- 只用于一级作者行名字前的方框；拿不到名字时给个占位字，保证框里永远有东西。
+local function firstChar(s)
+    s = tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if s == "" then return "匿" end
+    local first = s:match("^[\1-\127\194-\244][\128-\191]*") or s:sub(1, 1)
+    if #first == 1 and first:match("%a") then return first:upper() end
+    return first
+end
+
 local ContentBuilder = {}
 
 -- Gray levels used by the popup blocks, indexed 0 (pure black) to 15
@@ -213,10 +223,11 @@ function ContentBuilder.build(items, opts)
                 spacing_after = 0.54,
             }
         end
-        -- 一级评论的作者行用中点（与点赞数前的分隔点同一个字符），名字前后
-        -- 各一个点：`· 张三 · ♥ 2`。下面「▸ 展开 N 条回复」仍用三角：
-        -- 两者符号相同会让读者分不清哪行是作者、哪行是可点的开关。
-        local meta = "· " .. tostring(item.author or "匿名")
+        -- 一级评论作者行：名字前的中点换成「首字方框徽章」（由 pages.lua 绘制），
+        -- 名字本身不带前缀点；名字后面的 `· ♥ N`、二级回复行的 `↳`、展开入口的
+        -- `▸` 都不动。badge 只贴在 variant="meta" 的一级作者行上。
+        local author = tostring(item.author or "匿名")
+        local meta = author
         local likes = tonumber(item.likes_count) or 0
         if likes > 0 then
             meta = meta .. " · ♥ " .. tostring(likes)
@@ -226,6 +237,11 @@ function ContentBuilder.build(items, opts)
             kind = "paragraph",
             variant = "meta",
             text = meta,
+            badge = firstChar(author),
+            -- 框和框里的首字都用正文同色（纯黑），不走作者行的浅灰：
+            -- 浅灰框在小尺寸墨水屏上像水印，而且中文字形细，浅了直接糊掉。
+            badge_fg = text_fg,
+            badge_frame_fg = text_fg,
             fg = grayForLevel(5),
             spacing_after = 0.18,
         }

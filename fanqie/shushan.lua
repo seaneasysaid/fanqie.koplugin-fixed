@@ -1,4 +1,4 @@
--- 书山聚合 source (ShuShan)，https://v2.vossc.com：它自己代理目标站，
+-- 书山聚合 source (ShuShan)，https://v1.vossc.com：它自己代理目标站，
 -- 同一 book_id/item_id 走它可取到官方接口拒给的 VIP 章。
 -- 协议：POST /login → api_key；POST /catalog → 目录；POST /content → 明文正文；
 --       头部 X-Api-Key / X-Device-Type / X-Device-Id。
@@ -49,24 +49,18 @@ local ShuShan = {}
 -- 可覆盖的计时器（单测注入确定性延迟序列用）
 ShuShan._now_ms = now_ms
 
-ShuShan.DEFAULT_BASE = "https://v4.vossc.com"
+ShuShan.DEFAULT_BASE = "https://v1.vossc.com"
 -- 官方节点池：同一套账号/api_key/设备码在各节点通用（2026-09-14 实测同 key 可跨
 -- 节点访问）。
--- 2026-11-20 设备端实测（Kindle，分阶段）：TCP 40-60ms / TLS 70-330ms，
---   服务端处理才是大头，且同一节点 0.4s~5s 横跳。
---   实测排序：v1 388-509 / v4 571-785 / v2 584-989 / v5 505-1047 / v3 623-3536，
---   113.44.163.166 虽免 TLS，但服务端已稳定 5s，故排到最后（仍保留，恢复后可用）。
---   1.94.248.5 曾在 2026-11-20 实测持续 6s 超时 / 502 被摘除，2026-11-25 按 Sean 要求加回，
---   与 113.44 同放末尾兜底：仅前面节点全挂时才轮到，恢复后探测会自动选中。
+-- 2026-12-02 按 Sean 要求：删掉两个 IP 兜底，补上 v6，节点池全部使用域名；
 -- ⚠️ 单次「成功但慢」还会被 mark_node_ok 降权 1 小时，顺序不是唯一判据。
 ShuShan.DEFAULT_NODES = {
-    "https://v4.vossc.com",
     "https://v1.vossc.com",
     "https://v2.vossc.com",
-    "https://v5.vossc.com",
     "https://v3.vossc.com",
-    "http://113.44.163.166:7001",
-    "http://1.94.248.5:7001",
+    "https://v4.vossc.com",
+    "https://v5.vossc.com",
+    "https://v6.vossc.com",
 }
 -- 内存态（进程内有效，KOReader 重启后重新探测）：
 --   _preferred_base  最近一次成功的节点，后续请求优先走它
@@ -79,7 +73,7 @@ ShuShan.NODE_COOLDOWN_SECONDS = 120
 ShuShan.SLOW_MS = 4000
 ShuShan.SLOW_TTL = 3600
 -- 「持久化首选」的准入线：active_base 自己上次的耗时超过这个值就不再优先，
--- 否则 113.44 那种「成功但 1.9s」的节点会一直霸占第一位。
+-- 否则「成功但慢」的节点会一直霸占第一位。
 ShuShan.ACTIVE_MS_OK = 1500
 -- 测速探针：旧 /detection 已 404，改用 /api/site/public（200 + JSON，无需鉴权）。
 -- 正常节点设备端 470-820ms，但服务端负载波动大（实测同一节点 0.7~3.7s 都出现过），
@@ -540,7 +534,7 @@ function ShuShan.candidate_bases(cfg)
         add(active)
     end
     -- server_url 若就是内置节点，别提前插队：否则一旦首选失败，会先撞上
-    -- 池子里排最后的慢节点（113.44），而不是次快的 v1。
+    -- 池子里排最后的慢节点，而不是次快的 v1。
     local url_in_pool = false
     local norm_url = normalize_base(cfg.server_url)
     if norm_url ~= "" then
@@ -553,7 +547,7 @@ function ShuShan.candidate_bases(cfg)
 
     local now = os.time()
     -- 「慢节点」：最近一次成功但耗时超过 SLOW_MS 的节点，排到所有正常节点之后。
-    -- 实测同一节点会在 0.4s~5s 之间横跳（113.44 那台尤其明显），光靠「失败才切」
+    -- 实测同一节点会在 0.4s~5s 之间横跳，光靠「失败才切」
     -- 永远切不走它 —— 它每次都成功，只是慢。
     local slow_base = normalize_base(cfg.slow_base or "")
     local slow_until = tonumber(cfg.slow_until or 0) or 0
